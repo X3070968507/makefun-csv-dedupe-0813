@@ -73,12 +73,66 @@ def check_contract_cases():
         assert got == expected, (given, expected, got)
 
 
+def check_node_program(entry):
+    """Static guards on the Node text itself, beyond mere token presence.
+
+    Each assertion pins one contract clause to the code that implements
+    it, so deleting or reordering that code fails here first.
+    """
+    # Exactly one import, from the standard library only: no dependencies.
+    assert entry.count("import") == 1 and "from'node:fs'" in entry
+    assert "require(" not in entry and "console." not in entry
+    # Reads the .in file once and writes the .out file once: single pass.
+    assert entry.count("readFileSync(") == 1, "input must be read once"
+    assert entry.count("writeFileSync(") == 1, "output must be written once"
+    assert "`/input/${id}.in`" in entry and "`/output/${id}.out`" in entry
+    assert "process.argv[2]" in entry, "id comes from argv when given"
+    # Whole-line comparison: rows are never split into fields or sorted,
+    # either of which would break exactness or first-occurrence order.
+    assert ".sort(" not in entry and "split(',')" not in entry
+    assert 'split(",")' not in entry and ".trim(" not in entry
+    # Header handling: seeded into the output, loop starts after it.
+    assert "out=lines.length?[clean(lines[0])]:[]" in entry
+    assert "for(let i=1;" in entry, "data loop must skip the header"
+    # Dedupe is one Set lookup per row, keyed on the whole cleaned row.
+    assert "seen.add(row)" in entry and "if(seen.size>n)out.push(row)" in entry
+    # Trailing-empty-line and CRLF handling must both stay in place.
+    assert entry.count("lines.pop()") == 2
+    assert "endsWith('\\r')" in entry
+    # Every output line ends with a newline; empty input writes empty.
+    assert "out.join('\\n')+'\\n'" in entry and ":''" in entry
+    # Balanced delimiters: a truncated edit cannot slip through.
+    for opening, closing in (("{", "}"), ("(", ")"), ("[", "]")):
+        assert entry.count(opening) == entry.count(closing), (opening, closing)
+
+
+def check_regressions():
+    """Mutations that break the contract must fail the static guards."""
+    mutations = [
+        ENTRY.replace("for(let i=1;", "for(let i=0;"),  # header deduped too
+        ENTRY.replace("seen.add(row)", "seen.add(row.trim())"),  # not exact
+        ENTRY.replace("out.push(row)", "out.unshift(row)"),  # order reversed
+        ENTRY.replace("from'node:fs'", "from'fs-extra'"),  # dependency
+        ENTRY.replace("lines.pop(); // ignore", "void 0; // ignore"),  # trailing line
+        ENTRY + "\nconsole.log(out);",  # stray output
+    ]
+    for mutated in mutations:
+        assert mutated != ENTRY, "mutation did not change the entry"
+        try:
+            check_node_program(mutated)
+        except AssertionError:
+            continue
+        raise AssertionError(f"static guards accepted a mutation: {mutated!r}")
+
+
 def self_check(entry):
     assert 1 <= len(entry) <= MAX_CHARS, len(entry)
     assert "new Set" in entry and "/input/" in entry and "/output/" in entry
     assert "seen.size" in entry and "require(" not in entry
     assert entry.startswith("// main.mjs") and ".in" in entry and ".out" in entry
     check_contract_cases()
+    check_node_program(entry)
+    check_regressions()
 
 
 def main():
