@@ -16,11 +16,69 @@ for(let i=1;i<lines.length;i++){
 writeFileSync(`/output/${id}.out`,out.length?out.join('\n')+'\n':'');'''
 
 
+MAX_CHARS = 1000
+
+
+def reference_dedupe(text):
+    """Python mirror of the Node program's contract, for testing.
+
+    Header verbatim and once, exact duplicate data rows removed keeping
+    the first occurrence in original order, rows compared as whole
+    lines, one trailing empty line ignored, CRLF normalised to LF, and
+    every output line terminated by a newline. Keeping this mirror next
+    to the entry means a contract change has to be made in two places,
+    which is exactly the friction that catches an accidental drift.
+    """
+    lines = text.split("\n")
+    if lines and lines[-1] == "":
+        lines.pop()  # final newline terminates the last row
+    if lines and lines[-1] in ("", "\r"):
+        lines.pop()  # ignore a single trailing empty line
+    clean = [line[:-1] if line.endswith("\r") else line for line in lines]
+    if not clean:
+        return ""
+    seen, out = set(), [clean[0]]
+    for row in clean[1:]:
+        if row not in seen:
+            seen.add(row)
+            out.append(row)
+    return "\n".join(out) + "\n"
+
+
+def check_contract_cases():
+    """Worked examples straight from the brief, header to trailing line."""
+    cases = [
+        # (input, expected) -- duplicates collapse to first occurrence.
+        ("id,name\n1,ana\n2,bo\n1,ana\n", "id,name\n1,ana\n2,bo\n"),
+        # Order is the order rows first appeared, never sorted.
+        ("h\nb\na\nb\nc\na\n", "h\nb\na\nc\n"),
+        # Whole-line comparison: near-duplicates are distinct rows.
+        ("h\na,1\na, 1\na,1\n", "h\na,1\na, 1\n"),
+        # Header only, with and without its terminating newline.
+        ("id,name\n", "id,name\n"),
+        ("id,name", "id,name\n"),
+        # A single trailing empty line is ignored, not kept as a row.
+        ("h\na\n\n", "h\na\n"),
+        # CRLF input comes back LF-only, header included.
+        ("h\r\na\r\na\r\n", "h\na\n"),
+        # Empty input stays empty; no phantom header is invented.
+        ("", ""),
+        # An empty data row is a real row, deduplicated like any other.
+        ("h\n\nx\n\n", "h\n\nx\n"),
+        # A row equal to the header is data and is kept once.
+        ("h\nh\nh\n", "h\nh\n"),
+    ]
+    for given, expected in cases:
+        got = reference_dedupe(given)
+        assert got == expected, (given, expected, got)
+
+
 def self_check(entry):
-    assert 1 <= len(entry) <= 1000, len(entry)
+    assert 1 <= len(entry) <= MAX_CHARS, len(entry)
     assert "new Set" in entry and "/input/" in entry and "/output/" in entry
     assert "seen.size" in entry and "require(" not in entry
     assert entry.startswith("// main.mjs") and ".in" in entry and ".out" in entry
+    check_contract_cases()
 
 
 def main():
