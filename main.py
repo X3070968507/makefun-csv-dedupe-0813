@@ -4,14 +4,21 @@ ENTRY = r'''import{readFileSync,writeFileSync}from'node:fs';
 const id=process.argv[2];
 const lines=readFileSync(`/input/${id}.in`,'utf8').split('\n');
 if(lines.at(-1)==='')lines.pop();
-const seen=new Set(),out=[lines[0]];
-for(const row of lines.slice(1))if(!seen.has(row)){seen.add(row);out.push(row);}
-writeFileSync(`/output/${id}.out`,out.join('\n')+'\n');'''
+if(lines.at(-1)===''||lines.at(-1)==='\r')lines.pop();
+const clean=s=>s.endsWith('\r')?s.slice(0,-1):s;
+const seen=new Set(),out=lines.length?[clean(lines[0])]:[];
+for(let i=1;i<lines.length;i++){
+  const row=clean(lines[i]),n=seen.size;
+  seen.add(row);
+  if(seen.size>n)out.push(row);
+}
+writeFileSync(`/output/${id}.out`,out.length?out.join('\n')+'\n':'');'''
 
 
 def self_check(entry):
     assert 1 <= len(entry) <= 1000, len(entry)
     assert "new Set" in entry and "/input/" in entry and "/output/" in entry
+    assert "seen.size" in entry and "require(" not in entry
 
 
 def main():
